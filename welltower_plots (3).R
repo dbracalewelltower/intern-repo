@@ -204,3 +204,4 @@ cat("\nTop 5 by wealth-adjusted residual (overperformers):\n")
 print(head(g %>% arrange(desc(resid)) %>% select(PROPERTY, cityst, pu, resid), 5))
 message("Saved 5 figures (chart + colour-coded table) to figs/ and the missing-data table to tex_out/.")
 ######################################################################
+
