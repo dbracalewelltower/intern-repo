@@ -1,0 +1,45 @@
+
+\begin{table}[htbp]
+   \caption{\label{tab:unified} Unified occupancy model: FE-OLS vs.\ IV-2SLS (HC1 robust SE).}
+   \centering
+   \begin{tabular}{lccc}
+      \tabularnewline \midrule \midrule
+      Dependent Variable: & \multicolumn{3}{c}{logit\_OR}\\
+                                      & FE-OLS        & IV: MHV12     & IV: MHV12+ChildInc \\   
+      Model:                          & (1)           & (2)           & (3)\\  
+      \midrule
+      \emph{Variables}\\
+      log\_Price                      & -0.304$^{**}$ & 0.196         & 0.254\\   
+                                      & (0.150)       & (3.74)        & (2.18)\\   
+      log\_Cap                        & -7.80$^{***}$ & -7.34$^{*}$   & -7.29$^{**}$\\   
+                                      & (2.22)        & (3.83)        & (2.91)\\   
+      log\_Inc                        & -2.30$^{***}$ & -2.29$^{***}$ & -2.29$^{***}$\\   
+                                      & (0.349)       & (0.398)       & (0.369)\\   
+      log\_Rent                       & 1.44$^{***}$  & 1.44$^{***}$  & 1.44$^{***}$\\   
+                                      & (0.299)       & (0.305)       & (0.305)\\   
+      log\_HUnits                     & 0.201         & 0.057         & 0.041\\   
+                                      & (0.688)       & (1.27)        & (0.924)\\   
+      log\_SeniorAffluenceDT          & 6.34$^{***}$  & 6.25$^{***}$  & 6.24$^{***}$\\   
+                                      & (1.48)        & (1.61)        & (1.56)\\   
+      log\_MealsIncludedRatio         & -3.16$^{**}$  & -2.84         & -2.80\\   
+                                      & (1.60)        & (3.05)        & (2.16)\\   
+      log\_RPop                       & 0.596$^{**}$  & 0.606$^{**}$  & 0.607$^{**}$\\   
+                                      & (0.287)       & (0.300)       & (0.295)\\   
+      \midrule
+      \emph{Fixed-effects}\\
+      PROPERTY                        & Yes           & Yes           & Yes\\  
+      time\_id                        & Yes           & Yes           & Yes\\  
+      \midrule
+      \emph{Fit statistics}\\
+      Observations                    & 2,024         & 2,024         & 2,024\\  
+      R$^2$                           & 0.645         & 0.643         & 0.643\\  
+      F-test (1st stage), log\_Price  &               & 2.15          & 2.03\\  
+      Wu-Hausman                      &               & 0.025         & 0.058\\  
+      Sargan                          &               &               & 0.0008\\  
+      \midrule \midrule
+      \multicolumn{4}{l}{\emph{Heteroskedasticity-robust standard-errors in parentheses}}\\
+      \multicolumn{4}{l}{\emph{Signif. Codes: ***: 0.01, **: 0.05, *: 0.1}}\\
+   \end{tabular}
+\end{table}
+
+
