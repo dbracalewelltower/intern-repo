@@ -6,7 +6,10 @@
 ##  Each figure = chart (left) + table (right) in ONE graphic. Extreme
 ##  properties are coloured RED = low performer, GREEN = high performer,
 ##  in BOTH the dots and the table rows. Numbers map dots <-> table rows.
-##  Also writes a missing-data audit (tex_out/tab_missing.tex).
+##  Also writes a missing-data audit (tex_out/tab_missing.tex) and the final
+##  Method-2 ranking table (tex_out/tab_ranking.tex). Figures: fig_revenue_rank,
+##  fig_revenue_hist, fig_revenue_vs_mhv, fig_resid_hist, fig_rank_compare,
+##  fig_resid_rank.
 ######################################################################
 
 need <- c("dplyr","ggplot2","ggrepel","patchwork","gridExtra")
@@ -84,6 +87,47 @@ g$raw_rank   <- rank(g$pu)
 g$resid_rank <- rank(g$resid)
 g$drank      <- g$raw_rank - g$resid_rank
 g$move       <- abs(g$drank)
+
+## ---- priority list: rank residuals continuously, then flag the materially-low tail ----
+## (1) per-property revenue-level uncertainty: SE of mean log per-unit revenue over quarters
+##     (large for short / volatile panels -> automatic shrinkage)
+lpu <- pp[pp$pu > 0, ]; lpu$lpu <- log(lpu$pu)
+unc <- aggregate(lpu ~ PROPERTY, data = lpu,
+                 FUN = function(z) c(n = length(z), s = sd(z)))
+unc <- data.frame(PROPERTY = unc$PROPERTY, nqpos = unc$lpu[, "n"], sd_lpu = unc$lpu[, "s"])
+g <- merge(g, unc, by = "PROPERTY", all.x = TRUE)
+g$se <- g$sd_lpu / sqrt(g$nqpos)
+## (2) one-sided test that the residual is below zero, FDR-controlled (Benjamini-Hochberg)
+g$z    <- g$resid / g$se
+g$pval <- pnorm(g$z)                              # small  => significantly negative
+g$padj <- p.adjust(g$pval, method = "BH")
+g$sig_neg <- is.finite(g$se) & g$resid < 0 & g$padj < 0.05
+## (3) size cut: keep the bottom quantile of the (continuous) ranking
+q10 <- quantile(g$resid, 0.10); q20 <- quantile(g$resid, 0.20)
+g$prio10 <- g$resid <= q10 & g$sig_neg            # headline priority list
+g$prio20 <- g$resid <= q20 & g$sig_neg
+cat(sprintf("Priority: bottom-10%%=%d, bottom-20%%=%d, significant-only=%d of %d\n",
+            sum(g$prio10), sum(g$prio20), sum(g$sig_neg), nrow(g)))
+
+## write the priority table (bottom-10%) -> tex_out/tab_priority.tex
+pr <- g[g$prio10, ]; pr <- pr[order(pr$resid), ]
+escc <- function(s) gsub("&", "\\\\&", s)
+qfmt <- function(q) ifelse(q < 0.001, "<0.001", sprintf("%.3f", q))
+PL <- c("\\begin{table}[htbp]\\centering",
+  sprintf(paste0("\\caption{Priority list: the bottom-$10\\%%$ of properties by the wealth-adjusted ",
+   "residual $\\hat\\nu_i$ that are also significantly negative (Benjamini--Hochberg $q<0.05$). ",
+   "Widening the size cut gives %d properties at bottom-$20\\%%$; significance \\emph{alone} would ",
+   "flag %d of %d (about half---too many to act on), which is why a size cut is added. ``SE'' is the ",
+   "standard error of the property's mean log per-unit revenue (large for short panels).}",
+   "\\label{tab:priority}"), sum(g$prio20), sum(g$sig_neg), nrow(g)),
+  "\\small\\begin{tabular}{rllrrrr}", "\\toprule",
+  "Rank & Property & City & Per-unit rev & $\\hat\\nu_i$ & SE & BH $q$\\\\", "\\midrule")
+for (i in seq_len(nrow(pr)))
+  PL <- c(PL, sprintf("%d & %s & %s & %.0f & %+.2f & %.2f & $%s$\\\\",
+                      i, pr$PROPERTY[i], escc(pr$cityst[i]), pr$pu[i], pr$resid[i],
+                      pr$se[i], qfmt(pr$padj[i])))
+PL <- c(PL, "\\bottomrule", "\\end{tabular}", "\\end{table}")
+writeLines(PL, "tex_out/tab_priority.tex")
 
 ## --------- extreme helpers (idx 1..2K; class low/high) ----------
 mk_ext <- function(metric, k = K) {            # K lowest -> low, K highest -> high
@@ -197,11 +241,46 @@ tg5 <- side_table(ext$idx, ext$PROPERTY, ext$cityst,
                   sprintf("%+d", as.integer(ext$drank)), "Rank chg", ext$cls)
 save_pair(p5, tg5, "figs/fig_rank_compare.pdf")
 
+## ===================== 6. sorted residuals (Method 2 ranking) =======================
+gr <- g[order(g$resid), ]; gr$rrank <- seq_len(nrow(gr))
+e6 <- mk_ext(gr$resid); gr$idx <- e6$idx; gr$cls <- e6$cls; ext <- subset(gr, !is.na(idx))
+n10 <- sum(gr$resid <= q10); n20 <- sum(gr$resid <= q20)
+p6 <- ggplot(gr, aes(rrank, resid)) +
+  annotate("rect", xmin = 0.5, xmax = n20 + 0.5, ymin = -Inf, ymax = Inf,
+           fill = RED, alpha = 0.07) +
+  geom_vline(xintercept = n10 + 0.5, color = RED, linetype = 2, alpha = .6) +
+  geom_hline(yintercept = 0, linetype = 3) +
+  geom_point(color = BLUE, size = 1.8) +
+  lay_pts(ext, rrank, resid) +
+  labs(title = "Sorted wealth-adjusted residuals (Method 2)",
+       subtitle = "red band = priority region (bottom 10-20%, FDR-significant)",
+       x = "Property rank (worst to best, by residual)",
+       y = "Wealth-adjusted residual") + big
+tg6 <- side_table(ext$idx, ext$PROPERTY, ext$cityst, sprintf("%+.2f", ext$resid), "Residual", ext$cls)
+save_pair(p6, tg6, "figs/fig_resid_rank.pdf")
+
+## ----- final Method-2 ranking table -> tex_out/tab_ranking.tex -----
+gr <- g[order(g$resid), ]; n <- nrow(gr)
+bot <- head(gr, 10); top <- tail(gr, 10)[10:1, ]
+esc <- function(s) gsub("&", "\\\\&", s)
+rowline <- function(rk, p, r) sprintf("%d & %s & %s & %.0f & %+.2f\\\\",
+                                      rk, p, esc(r$cityst), r$pu, r$resid)
+L <- c("\\begin{table}[htbp]\\centering",
+  sprintf("\\caption{Final Method-2 ranking: the 10 lowest and 10 highest properties by the wealth-adjusted residual $\\hat\\nu_i$ (computed on all %d properties). ``Per-unit rev'' is $\\bar r_i$; a more negative residual means a property earns less than comparable-market peers.}\\label{tab:ranking}", n),
+  "\\small\\begin{tabular}{rllrr}", "\\toprule",
+  "Rank & Property & City & Per-unit rev & Residual $\\hat\\nu_i$\\\\", "\\midrule",
+  "\\multicolumn{5}{l}{\\textit{Lowest --- priority underperformers (red)}}\\\\")
+for (i in seq_len(nrow(bot))) L <- c(L, rowline(i, rownames(bot)[i], bot[i, ]))
+L <- c(L, "\\addlinespace",
+  "\\multicolumn{5}{l}{\\textit{Highest --- overperformers / exemplars (green)}}\\\\")
+for (i in seq_len(nrow(top))) L <- c(L, rowline(n - i + 1, rownames(top)[i], top[i, ]))
+L <- c(L, "\\bottomrule", "\\end{tabular}", "\\end{table}")
+writeLines(L, "tex_out/tab_ranking.tex")
+
 ## --------- console summary ----------
 cat("\nBottom 5 by wealth-adjusted residual (priority underperformers):\n")
 print(head(g %>% arrange(resid) %>% select(PROPERTY, cityst, pu, resid), 5))
 cat("\nTop 5 by wealth-adjusted residual (overperformers):\n")
 print(head(g %>% arrange(desc(resid)) %>% select(PROPERTY, cityst, pu, resid), 5))
-message("Saved 5 figures (chart + colour-coded table) to figs/ and the missing-data table to tex_out/.")
+message("Saved 6 figures (chart + colour-coded table) to figs/, plus tab_missing.tex, tab_ranking.tex and tab_priority.tex in tex_out/.")
 ######################################################################
-

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welltower IL — Revenue Ranking (Balanced Panel)</title>
+<script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+<style>
+  :root{--bg:#0f1722;--panel:#16212e;--ink:#e8eef5;--mut:#9fb0c3;--line:#26384a;
+        --red:#d62728;--green:#2ca02c;--accent:#4aa3df;}
+  *{box-sizing:border-box} html,body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+  header{padding:14px 20px;border-bottom:1px solid var(--line)}
+  h1{margin:0;font-size:19px} .sub{color:var(--mut);font-size:13px;margin-top:3px}
+  .controls{display:flex;align-items:center;gap:14px;padding:12px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  button{background:var(--accent);color:#06121d;border:0;border-radius:7px;padding:8px 16px;font-weight:700;cursor:pointer;font-size:14px}
+  button.sec{background:#26384a;color:var(--ink)}
+  input[type=range]{flex:1;min-width:220px;accent-color:var(--accent)}
+  .qlab{font-variant-numeric:tabular-nums;font-weight:700;font-size:18px;min-width:96px;text-align:center;
+        background:#0c1420;border:1px solid var(--line);border-radius:7px;padding:6px 10px}
+  .speed{color:var(--mut);font-size:12px}
+  .grid{display:grid;grid-template-columns:1.35fr 1fr;gap:14px;padding:14px 20px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:10px 12px}
+  .panel h2{margin:2px 4px 8px;font-size:13px;color:var(--mut);font-weight:700;letter-spacing:.4px;text-transform:uppercase}
+  #map{width:100%;height:430px} #mapfallback{display:none;color:var(--mut);font-size:13px;padding:18px}
+  #ts{width:100%;height:300px}
+  .board{max-height:430px;overflow:auto} .row{display:grid;grid-template-columns:34px 1fr 64px;align-items:center;
+    gap:8px;padding:3px 4px;border-radius:6px} .row:hover{background:#1d2a3a}
+  .rk{color:var(--mut);font-variant-numeric:tabular-nums;text-align:right;font-size:12px}
+  .nm{font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .nm .city{color:var(--mut);font-size:11px}
+  .bar{height:13px;border-radius:3px;margin-top:2px}
+  .val{text-align:right;font-variant-numeric:tabular-nums;font-size:12px;font-weight:700}
+  .full{grid-column:1/3} .note{color:var(--mut);font-size:12px;padding:0 20px 18px}
+  text{fill:var(--mut);font-size:11px} .axis line,.axis path{stroke:#33485c}
+</style></head><body>
+<header>
+  <h1>Welltower Independent-Living — Revenue ranking over time</h1>
+  <div class="sub">Mode: <b>Balanced panel</b> — only the 104 properties present in <i>every</i> quarter from 2022 Q1 to 2025 Q3 (15 quarters). Same cast throughout: no onboarding growth, no disappearing. Ranked by per-unit revenue = price × occupancy.</div>
+</header>
+<div class="controls">
+  <button id="play">▶ Play</button>
+  <button id="reset" class="sec">⟲ Reset</button>
+  <input id="slider" type="range" min="0" value="0" step="1">
+  <div class="qlab" id="qlab">—</div>
+  <label class="speed">speed <input id="speed" type="range" min="200" max="1600" step="100" value="800" style="width:90px;vertical-align:middle"></label>
+</div>
+<div class="grid">
+  <div class="panel"><h2>Where the properties are — bubble size & colour = revenue</h2>
+    <div id="map"></div><div id="mapfallback">Map needs an internet connection (loads Plotly). The list and time chart below work offline.</div>
+  </div>
+  <div class="panel"><h2>Live leaderboard (this quarter)</h2><div class="board" id="board"></div></div>
+  <div class="panel full"><h2>Revenue over time — every property (grey); current best (green) & worst (red); line = current quarter</h2>
+    <svg id="ts" viewBox="0 0 960 300" preserveAspectRatio="none"></svg>
+  </div>
+</div>
+<div class="note">Tip: drag the slider or press Play. “Per-unit revenue” is size-adjusted (independent of how many units a property has),
+the same measure used for the performance ranking in the paper.</div>
+
+<script>
+const DATA = __DATA__;
+const Q = DATA.quarters, P = DATA.props, NQ = Q.length;
+const gmin = DATA.gmin, gmax = DATA.gmax;
+// global y-max for time series
+let ymax = 0; P.forEach(p=>p.s.forEach(v=>{ if(v!=null && v>ymax) ymax=v; }));
+ymax = Math.ceil(ymax/20)*20;
+
+// ---- colour scale: red (low) -> yellow -> green (high) ----
+function col(t){ t=Math.max(0,Math.min(1,t));
+  let r,g,b; if(t<0.5){const u=t/0.5; r=214+(255-214)*u; g=39+(255-39)*u; b=40+(160-40)*u;}
+  else{const u=(t-0.5)/0.5; r=255+(44-255)*u; g=255+(160-255)*u; b=160+(44-160)*u;}
+  return `rgb(${r|0},${g|0},${b|0})`; }
+const norm = v => (v-gmin)/(gmax-gmin);
+
+// ---- MAP (Plotly, optional) ----
+let mapOK = (typeof Plotly !== 'undefined');
+function initMap(){
+  if(!mapOK){ document.getElementById('mapfallback').style.display='block'; return; }
+  const tr = {type:'scattergeo', mode:'markers', lat:P.map(p=>p.lat), lon:P.map(p=>p.lon),
+    text:P.map(p=>p.id), customdata:P.map(p=>p.city),
+    hovertemplate:'%{text} — %{customdata}<br>per-unit rev: %{marker.size:.0f}<extra></extra>',
+    marker:{size:P.map(()=>8), color:P.map(()=>0), cmin:gmin, cmax:gmax,
+      colorscale:[[0,'#d62728'],[0.5,'#ffd24d'],[1,'#2ca02c']], line:{width:0.5,color:'#08121c'},
+      colorbar:{title:'rev/unit', thickness:10, len:0.7, tickfont:{color:'#9fb0c3'}, titlefont:{color:'#9fb0c3'}}}};
+  const lay = {geo:{scope:'usa', bgcolor:'rgba(0,0,0,0)', landcolor:'#1c2a38', subunitcolor:'#33485c',
+      lakecolor:'#16212e', countrycolor:'#33485c'}, paper_bgcolor:'rgba(0,0,0,0)',
+      margin:{l:0,r:0,t:0,b:0}, font:{color:'#9fb0c3'}};
+  Plotly.newPlot('map',[tr],lay,{displayModeBar:false,responsive:true});
+}
+function updateMap(i){
+  if(!mapOK) return;
+  const sizes=P.map(p=>{const v=p.s[i]; return v==null?0:6+30*Math.max(0,Math.min(1,norm(v)));});
+  const colors=P.map(p=>{const v=p.s[i]; return v==null?gmin:v;});
+  const op=P.map(p=>p.s[i]==null?0:0.92);
+  Plotly.restyle('map',{'marker.size':[sizes],'marker.color':[colors],'marker.opacity':[op]},[0]);
+}
+
+// ---- LEADERBOARD ----
+const board=document.getElementById('board');
+function updateBoard(i){
+  const rows=P.map(p=>({id:p.id,city:p.city,v:p.s[i]})).filter(r=>r.v!=null)
+            .sort((a,b)=>b.v-a.v);
+  const mx=rows.length?rows[0].v:1;
+  board.innerHTML = rows.map((r,k)=>{
+    const c=col(norm(r.v));
+    return `<div class="row"><div class="rk">${k+1}</div>
+      <div><div class="nm">${r.id} <span class="city">· ${r.city}</span></div>
+      <div class="bar" style="width:${Math.max(3,100*r.v/mx)}%;background:${c}"></div></div>
+      <div class="val" style="color:${c}">${r.v.toFixed(0)}</div></div>`;}).join('');
+}
+
+// ---- TIME SERIES (SVG) ----
+const NS='http://www.w3.org/2000/svg', svg=document.getElementById('ts');
+const VW=960,VH=300,ml=44,mr=12,mt=12,mb=26;
+const X=i=> ml + (VW-ml-mr)*(NQ<=1?0:i/(NQ-1));
+const Yp=v=> VH-mb - (VH-mt-mb)*(v/ymax);
+function path(series){ let dd='',pen=false;
+  for(let i=0;i<NQ;i++){ const v=series[i]; if(v==null){pen=false;continue;}
+    dd += (pen?'L':'M')+X(i).toFixed(1)+' '+Yp(v).toFixed(1)+' '; pen=true; } return dd; }
+function drawTSbase(){
+  // axes
+  for(let g=0; g<=ymax; g+=Math.max(20,Math.round(ymax/5/20)*20)){
+    const y=Yp(g); svg.insertAdjacentHTML('beforeend',
+      `<line x1="${ml}" y1="${y}" x2="${VW-mr}" y2="${y}" stroke="#22323f"/>
+       <text x="${ml-6}" y="${y+3}" text-anchor="end">${g}</text>`); }
+  for(let i=0;i<NQ;i+=Math.ceil(NQ/8)){ svg.insertAdjacentHTML('beforeend',
+      `<text x="${X(i)}" y="${VH-8}" text-anchor="middle">${Q[i]}</text>`); }
+  // faint lines for all properties
+  P.forEach(p=>{ const el=document.createElementNS(NS,'path'); el.setAttribute('d',path(p.s));
+    el.setAttribute('fill','none'); el.setAttribute('stroke','#3a5066'); el.setAttribute('stroke-width','0.7');
+    el.setAttribute('opacity','0.5'); svg.appendChild(el); });
+  // highlight + current-quarter line (added last, on top)
+  window._hiBest=document.createElementNS(NS,'path'); window._hiWorst=document.createElementNS(NS,'path');
+  [ ['_hiWorst','var(--red)'], ['_hiBest','var(--green)'] ].forEach(([k,c])=>{
+    const el=window[k]; el.setAttribute('fill','none'); el.setAttribute('stroke',c);
+    el.setAttribute('stroke-width','2.4'); svg.appendChild(el); });
+  window._vline=document.createElementNS(NS,'line'); _vline.setAttribute('stroke','#ffffff');
+  _vline.setAttribute('stroke-width','1'); _vline.setAttribute('opacity','0.5'); _vline.setAttribute('stroke-dasharray','4 3');
+  _vline.setAttribute('y1',mt); _vline.setAttribute('y2',VH-mb); svg.appendChild(_vline);
+  window._dotB=document.createElementNS(NS,'circle'); window._dotW=document.createElementNS(NS,'circle');
+  [['_dotB','var(--green)'],['_dotW','var(--red)']].forEach(([k,c])=>{const el=window[k];
+    el.setAttribute('r','4'); el.setAttribute('fill',c); el.setAttribute('stroke','#06121d'); svg.appendChild(el);});
+  window._lblB=document.createElementNS(NS,'text'); window._lblW=document.createElementNS(NS,'text');
+  [['_lblB','var(--green)'],['_lblW','var(--red)']].forEach(([k,c])=>{const el=window[k];
+    el.setAttribute('fill',c); el.setAttribute('font-weight','700'); svg.appendChild(el);});
+}
+function updateTS(i){
+  const valid=P.map(p=>({p,v:p.s[i]})).filter(o=>o.v!=null);
+  if(!valid.length) return;
+  const best=valid.reduce((a,b)=>b.v>a.v?b:a), worst=valid.reduce((a,b)=>b.v<a.v?b:a);
+  _hiBest.setAttribute('d',path(best.p.s)); _hiWorst.setAttribute('d',path(worst.p.s));
+  const x=X(i); _vline.setAttribute('x1',x); _vline.setAttribute('x2',x);
+  _dotB.setAttribute('cx',x); _dotB.setAttribute('cy',Yp(best.v));
+  _dotW.setAttribute('cx',x); _dotW.setAttribute('cy',Yp(worst.v));
+  const lx = i> NQ*0.6 ? x-6 : x+6, an = i> NQ*0.6 ? 'end':'start';
+  _lblB.setAttribute('x',lx); _lblB.setAttribute('y',Yp(best.v)-7); _lblB.setAttribute('text-anchor',an); _lblB.textContent=best.p.id;
+  _lblW.setAttribute('x',lx); _lblW.setAttribute('y',Yp(worst.v)+14); _lblW.setAttribute('text-anchor',an); _lblW.textContent=worst.p.id;
+}
+
+// ---- controller ----
+const slider=document.getElementById('slider'), qlab=document.getElementById('qlab');
+slider.max=NQ-1;
+let cur=0, timer=null;
+function setStep(i){ cur=i; slider.value=i; qlab.textContent=Q[i]; updateMap(i); updateBoard(i); updateTS(i); }
+function play(){ if(timer) return; document.getElementById('play').textContent='⏸ Pause';
+  const spd=+document.getElementById('speed').value;
+  timer=setInterval(()=>{ let n=cur+1; if(n>=NQ){ stop(); return; } setStep(n); }, spd); }
+function stop(){ clearInterval(timer); timer=null; document.getElementById('play').textContent='▶ Play'; }
+document.getElementById('play').onclick=()=>{ if(timer) stop(); else { if(cur>=NQ-1) setStep(0); play(); } };
+document.getElementById('reset').onclick=()=>{ stop(); setStep(0); };
+slider.oninput=e=>{ stop(); setStep(+e.target.value); };
+document.getElementById('speed').oninput=()=>{ if(timer){ stop(); play(); } };
+
+initMap(); drawTSbase(); setStep(0);
+</script>
+</body></html>

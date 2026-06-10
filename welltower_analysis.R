@@ -107,7 +107,18 @@ var_tbl <- cbind(Variable=rownames(var_tbl), var_tbl)
 print(var_tbl, digits=4)
 
 writeLines(kable(panel_tbl, format="latex", booktabs=TRUE, row.names=FALSE,
-                 caption="Panel structure.", label="panel"),
+                 caption=paste(
+                   "Panel structure (raw counts, before cleaning). Each row is one property",
+                   "observed in one quarter. \\emph{Distinct markets} are City$\\times$State",
+                   "areas; \\emph{share single-property markets} is the fraction of those",
+                   "markets that contain only one Welltower property ($94\\%$), so",
+                   "identification comes mainly from how each property changes over time",
+                   "rather than from comparing competing neighbors. \\emph{Median panel",
+                   "length} is the median number of quarters a property is observed ($17$;",
+                   "range $2$--$23$). These are raw counts \\emph{before} dropping the $9$",
+                   "fully-empty rows, hence $161$ properties / $24$ quarters here versus the",
+                   "$160$ / $23$ that enter estimation."),
+                 label="panel"),
            file.path(OUTDIR,"tab_panel.tex"))
 writeLines(kable(var_tbl, format="latex", booktabs=TRUE, digits=2, row.names=FALSE,
                  caption="Summary statistics (estimation sample).", label="vsum"),
@@ -145,31 +156,21 @@ writeLines(kable(screen_tbl, format="latex", booktabs=TRUE, digits=3, row.names=
            file.path(OUTDIR,"tab_screen.tex"))
 
 ## 3b. LASSO over the broad DT wealth block, after partialling out FE+controls (fixest::demean).
-## IMPORTANT: many DT vars are ACS COUNT bins (e.g. B25075 value brackets) that are legitimately 0
-## in small drive-time areas -> log() = NA. So we drop sparse COLUMNS first, then complete-case ROWS
-## on the reduced set (requiring all ~280 cols non-missing would wipe out the sample).
 wealth_cols <- grep("^(DT05|DT10|DT12)min\\.(B25077|B19013|B19301|B20002|B19049|B25064|B25075)",
                     names(raw), value=TRUE)
-Wlog <- as.data.frame(lapply(raw[wealth_cols], poslog), check.names = FALSE)   # log; NA where <=0
-Wlog <- Wlog[, colMeans(is.finite(as.matrix(Wlog))) > 0.95, drop = FALSE]      # keep mostly-positive cols
-L <- data.frame(PROPERTY = raw$PROPERTY,
-                time_id  = interaction(raw$YEAR, raw$QUARTER, drop = TRUE),
-                log_Price = poslog(raw[[V$price]]),
-                Wlog, check.names = FALSE)
-L <- L[is.finite(L$log_Price) & stats::complete.cases(L[ , -(1:2)]), ]         # complete-case on reduced set
-feat <- setdiff(names(L), c("PROPERTY","time_id","log_Price"))
-if (length(feat) >= 2 && nrow(L) > 50) {
-  Xd   <- demean(as.matrix(L[c("log_Price", feat)]), f = L[c("PROPERTY","time_id")])
-  keep <- apply(Xd[, feat, drop = FALSE], 2, function(z) sd(z) > 1e-8)
-  Xfeat <- scale(Xd[, feat, drop = FALSE][, keep, drop = FALSE])
-  cvfit <- cv.glmnet(Xfeat, Xd[, "log_Price"], alpha = 1, nfolds = 5)
-  sel <- coef(cvfit, s = "lambda.min"); sel <- setdiff(rownames(sel)[as.numeric(sel) != 0], "(Intercept)")
-  cat(sprintf("\nLASSO over %d wealth vars (%d rows): %d selected at lambda.min\n",
-              ncol(Xfeat), nrow(Xfeat), length(sel)))
-  print(if (length(sel)) sel else "(none beyond intercept)")
-} else {
-  cat("\n[3b] Too few usable wealth columns/rows for LASSO after filtering -- skipped.\n")
-}
+L <- raw %>% transmute(
+       PROPERTY, time_id = interaction(YEAR,QUARTER,drop=TRUE),
+       log_Price = poslog(.data[[V$price]]),
+       across(all_of(wealth_cols), poslog)) %>%
+     filter(if_all(-c(PROPERTY,time_id), is.finite))
+Xd <- demean(as.matrix(L[setdiff(names(L),c("PROPERTY","time_id"))]),
+             f = L[c("PROPERTY","time_id")])
+keep <- apply(Xd[,colnames(Xd)!="log_Price",drop=FALSE], 2, function(z) sd(z) > 1e-8)
+Xfeat <- scale(Xd[, colnames(Xd)!="log_Price"][, keep, drop=FALSE])
+cvfit <- cv.glmnet(Xfeat, Xd[,"log_Price"], alpha=1, nfolds=5)
+sel <- coef(cvfit, s="lambda.min"); sel <- rownames(sel)[as.numeric(sel)!=0]
+cat("\nLASSO instruments at lambda.min:", if(length(sel)<=1) "(none beyond intercept)" else "", "\n")
+print(setdiff(sel,"(Intercept)"))
 # ==> Selects ~none at CV-optimal lambda (weak first-stage signal after FE). First variables to
 # ==> enter the path are housing-VALUE-DISTRIBUTION bins (B25075) -> consider value-distribution PCs.
 
@@ -182,25 +183,10 @@ run_occ_iv <- function(data, instruments, controls = CTRL) {
   iv  <- feols(as.formula(paste("logit_OR ~", cr, "| PROPERTY + time_id | log_Price ~",
                                 paste(instruments, collapse=" + "))), data, vcov="hetero")
   overid <- length(instruments) > 1
-  ## version-robust extractor: handles fitstat returning either a nested list
-  ## (fs$ivf[[1]]$stat) or a named atomic vector (fs$ivf["stat"]) across fixest versions.
-  pick <- function(x, fields) {
-    if (is.null(x)) return(NA_real_)
-    if (is.atomic(x)) { nm <- names(x)
-    if (!is.null(nm)) for (f in fields) if (f %in% nm) return(unname(x[[f]]))
-    return(NA_real_) }
-    if (is.list(x)) { nm <- names(x)
-    if (!is.null(nm)) for (f in fields) if (f %in% nm) return(x[[f]])
-    if (length(x) >= 1) return(pick(x[[1]], fields)) }   # descend (per-endogenous nesting)
-    NA_real_
-  }
-  fs <- tryCatch(fitstat(iv, if (overid) ~ ivf + wh + sargan else ~ ivf + wh),
-                 error = function(e) NULL)
-  list(ols = ols, iv = iv,
-       F1   = pick(fs$ivf, "stat"),
-       F1_p = pick(fs$ivf, c("p","p.value","pvalue")),
-       wh_p = pick(fs$wh,  c("p","p.value","pvalue")),
-       sargan_p = if (overid) pick(fs$sargan, c("p","p.value","pvalue")) else NA_real_)
+  fs <- fitstat(iv, if (overid) ~ ivf + wh + sargan else ~ ivf + wh)
+  list(ols=ols, iv=iv,
+       F1=fs$ivf[[1]]$stat, F1_p=fs$ivf[[1]]$p, wh_p=fs$wh$p,
+       sargan_p=if (overid) fs$sargan$p else NA_real_)
 }
 resA <- run_occ_iv(dat, "log_MHV12")                    # paper's main instrument
 resB <- run_occ_iv(dat, c("log_MHV12","log_ChildInc"))  # screened 2-instrument set

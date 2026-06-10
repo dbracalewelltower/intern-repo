@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welltower IL — Revenue Ranking (Balanced Panel)</title>
+<script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+<style>
+  :root{--bg:#0f1722;--panel:#16212e;--ink:#e8eef5;--mut:#9fb0c3;--line:#26384a;
+        --red:#d62728;--green:#2ca02c;--accent:#4aa3df;}
+  *{box-sizing:border-box} html,body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+  header{padding:14px 20px;border-bottom:1px solid var(--line)}
+  h1{margin:0;font-size:19px} .sub{color:var(--mut);font-size:13px;margin-top:3px}
+  .controls{display:flex;align-items:center;gap:14px;padding:12px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  button{background:var(--accent);color:#06121d;border:0;border-radius:7px;padding:8px 16px;font-weight:700;cursor:pointer;font-size:14px}
+  button.sec{background:#26384a;color:var(--ink)}
+  input[type=range]{flex:1;min-width:220px;accent-color:var(--accent)}
+  .qlab{font-variant-numeric:tabular-nums;font-weight:700;font-size:18px;min-width:96px;text-align:center;
+        background:#0c1420;border:1px solid var(--line);border-radius:7px;padding:6px 10px}
+  .speed{color:var(--mut);font-size:12px}
+  .grid{display:grid;grid-template-columns:1.35fr 1fr;gap:14px;padding:14px 20px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:10px 12px}
+  .panel h2{margin:2px 4px 8px;font-size:13px;color:var(--mut);font-weight:700;letter-spacing:.4px;text-transform:uppercase}
+  #map{width:100%;height:430px} #mapfallback{display:none;color:var(--mut);font-size:13px;padding:18px}
+  #ts{width:100%;height:300px}
+  .board{max-height:430px;overflow:auto} .row{display:grid;grid-template-columns:34px 1fr 64px;align-items:center;
+    gap:8px;padding:3px 4px;border-radius:6px} .row:hover{background:#1d2a3a}
+  .rk{color:var(--mut);font-variant-numeric:tabular-nums;text-align:right;font-size:12px}
+  .nm{font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .nm .city{color:var(--mut);font-size:11px}
+  .bar{height:13px;border-radius:3px;margin-top:2px}
+  .val{text-align:right;font-variant-numeric:tabular-nums;font-size:12px;font-weight:700}
+  .full{grid-column:1/3} .note{color:var(--mut);font-size:12px;padding:0 20px 18px}
+  text{fill:var(--mut);font-size:11px} .axis line,.axis path{stroke:#33485c}
+</style></head><body>
+<header>
+  <h1>Welltower Independent-Living — Revenue ranking over time</h1>
+  <div class="sub">Mode: <b>Balanced panel</b> — only the 104 properties present in <i>every</i> quarter from 2022 Q1 to 2025 Q3 (15 quarters). Same cast throughout: no onboarding growth, no disappearing. Ranked by per-unit revenue = price × occupancy.</div>
+</header>
+<div class="controls">
+  <button id="play">▶ Play</button>
+  <button id="reset" class="sec">⟲ Reset</button>
+  <input id="slider" type="range" min="0" value="0" step="1">
+  <div class="qlab" id="qlab">—</div>
+  <label class="speed">speed <input id="speed" type="range" min="200" max="1600" step="100" value="800" style="width:90px;vertical-align:middle"></label>
+</div>
+<div class="grid">
+  <div class="panel"><h2>Where the properties are — bubble size & colour = revenue</h2>
+    <div id="map"></div><div id="mapfallback">Map needs an internet connection (loads Plotly). The list and time chart below work offline.</div>
+  </div>
+  <div class="panel"><h2>Live leaderboard (this quarter)</h2><div class="board" id="board"></div></div>
+  <div class="panel full"><h2>Revenue over time — every property (grey); current best (green) & worst (red); line = current quarter</h2>
+    <svg id="ts" viewBox="0 0 960 300" preserveAspectRatio="none"></svg>
+  </div>
+</div>
+<div class="note">Tip: drag the slider or press Play. “Per-unit revenue” is size-adjusted (independent of how many units a property has),
+the same measure used for the performance ranking in the paper.</div>
+
+<script>
+const DATA = {"quarters":["2022 Q1","2022 Q2","2022 Q3","2022 Q4","2023 Q1","2023 Q2","2023 Q3","2023 Q4","2024 Q1","2024 Q2","2024 Q3","2024 Q4","2025 Q1","2025 Q2","2025 Q3"],"props":[{"id":"ABL002","city":"Abilene, TX","lat":31.061,"lon":-99.655,"s":[73.6,72.6,71.3,71.5,75.4,75.7,78.7,79.6,83.1,83.4,85.4,82.0,83.2,76.9,74.5]},{"id":"AMR004","city":"Amarillo, TX","lat":31.064,"lon":-98.706,"s":[58.5,48.4,53.0,52.5,54.9,57.0,54.9,58.1,54.7,79.5,57.7,57.2,61.0,62.2,66.3]},{"id":"ARL002","city":"Arlington, TX","lat":31.66,"lon":-98.244,"s":[78.8,78.2,75.9,76.2,78.4,78.0,76.1,83.4,85.9,90.4,93.4,97.8,95.4,91.9,95.5]},{"id":"ARL004","city":"Arlington, TX","lat":31.36,"lon":-98.412,"s":[72.5,71.6,67.8,60.9,61.0,62.0,60.8,65.5,63.0,88.4,57.0,55.2,67.2,66.9,71.6]},{"id":"BLP004","city":"Bethel Park, PA","lat":40.408,"lon":-77.662,"s":[73.7,76.2,81.9,80.4,85.6,80.8,78.6,80.9,76.8,71.0,64.3,66.9,75.5,81.6,79.2]},{"id":"BRS000","city":"Burleson, TX","lat":31.577,"lon":-99.585,"s":[60.5,63.7,67.4,67.8,75.5,69.4,64.7,64.5,69.7,71.9,75.6,78.5,89.1,90.1,92.9]},{"id":"BRT002","city":"Bartlesville, OK","lat":35.499,"lon":-96.818,"s":[66.5,61.0,59.1,54.2,52.2,55.6,52.9,49.8,47.5,63.6,46.8,46.0,50.5,45.8,50.1]},{"id":"BSE003","city":"Boise, ID","lat":43.601,"lon":-113.005,"s":[56.4,53.1,52.0,53.3,55.6,53.7,53.9,57.1,63.1,68.0,65.3,63.2,68.3,74.6,76.5]},{"id":"BSF002","city":"Bakersfield, CA","lat":36.535,"lon":-119.392,"s":[65.0,58.6,56.9,56.6,60.5,63.1,60.5,63.7,63.3,61.6,56.9,54.0,58.5,62.3,63.8]},{"id":"BTR002","city":"Baton Rouge, LA","lat":30.466,"lon":-92.311,"s":[61.2,62.1,62.1,65.1,69.1,74.9,74.0,73.5,80.0,82.1,82.3,82.7,83.3,83.1,81.7]},{"id":"BVE003","city":"Bellevue, WA","lat":47.49,"lon":-120.316,"s":[53.3,54.3,56.8,50.0,56.1,54.6,57.9,61.0,64.5,64.1,86.8,63.3,63.9,72.2,68.3]},{"id":"CBS003","city":"Columbus, IN","lat":39.781,"lon":-86.465,"s":[53.6,55.8,59.9,63.2,72.9,72.5,72.5,73.7,70.6,101.9,64.8,63.9,62.0,60.5,61.5]},{"id":"CFL000","city":"Cedar Falls, IA","lat":41.76,"lon":-92.394,"s":[57.1,58.1,58.1,58.4,56.8,56.6,62.8,59.5,64.0,65.1,58.4,51.8,51.5,50.3,49.5]},{"id":"CHA002","city":"Charleston, SC","lat":33.653,"lon":-80.241,"s":[67.4,71.0,70.1,71.9,78.1,81.2,79.6,81.9,89.9,80.5,80.2,75.8,82.7,84.0,86.3]},{"id":"CHM004","city":"Chelmsford, MA","lat":41.848,"lon":-71.896,"s":[88.4,89.6,94.6,92.1,96.1,96.6,98.5,105.1,109.8,109.0,109.3,106.0,112.5,118.4,117.8]},{"id":"CHR004","city":"Charlotte, NC","lat":34.815,"lon":-77.806,"s":[72.4,70.0,66.2,65.7,72.1,72.0,74.5,83.4,84.6,81.0,120.5,78.8,81.1,81.4,83.3]},{"id":"CIC000","city":"Chico, CA","lat":37.169,"lon":-119.214,"s":[82.1,77.8,79.2,71.7,70.2,72.4,73.7,70.4,66.9,67.7,71.1,67.4,72.5,72.3,72.2]},{"id":"CLR003","city":"Clearwater, FL","lat":27.933,"lon":-80.904,"s":[106.5,105.4,106.2,106.6,105.6,110.5,108.7,97.5,89.3,89.7,85.0,101.6,111.7,109.9,97.0]},{"id":"CNN005","city":"Cincinnati, OH","lat":39.988,"lon":-83.533,"s":[81.0,82.6,83.3,83.2,85.1,84.3,85.7,86.1,83.0,123.1,82.9,80.6,82.7,86.2,91.0]},{"id":"COV000","city":"Collierville, TN","lat":35.667,"lon":-85.648,"s":[55.2,71.2,80.6,92.8,99.3,105.1,112.7,107.7,107.4,101.9,104.8,105.0,103.5,113.7,117.8]},{"id":"CPK002","city":"Chesapeake, VA","lat":37.787,"lon":-77.349,"s":[96.5,98.9,96.0,93.3,100.1,92.1,92.3,96.6,104.7,105.8,103.9,107.6,106.6,107.0,109.6]},{"id":"CRL003","city":"Carrollton, TX","lat":31.41,"lon":-98.474,"s":[70.1,72.0,71.9,70.9,77.0,78.8,80.8,80.1,89.8,94.2,94.3,89.2,95.6,93.3,98.8]},{"id":"CSC002","city":"Carson City, NV","lat":39.081,"lon":-117.131,"s":[78.0,72.9,63.8,69.9,77.7,76.1,79.5,76.3,83.5,84.8,138.6,95.8,100.9,108.8,109.4]},{"id":"CSP006","city":"Colorado Springs, CO","lat":38.899,"lon":-106.315,"s":[62.9,63.8,58.3,60.7,60.1,59.0,59.2,61.6,61.6,63.4,91.0,60.8,65.9,72.5,75.1]},{"id":"CTG000","city":"Chattanooga, TN","lat":35.974,"lon":-87.192,"s":[44.2,51.2,54.5,57.4,57.5,63.2,65.3,66.2,69.9,72.1,71.3,70.3,78.4,73.5,72.3]},{"id":"DCR002","city":"Decatur, GA","lat":32.554,"lon":-83.103,"s":[68.2,60.6,51.8,50.1,55.3,62.1,61.7,63.0,59.8,65.3,68.7,68.9,68.6,71.3,78.3]},{"id":"DRH004","city":"Durham, NC","lat":35.613,"lon":-77.926,"s":[65.2,71.2,70.4,65.5,71.7,71.3,72.4,73.8,74.7,81.3,126.6,83.1,83.6,85.6,86.2]},{"id":"DSM002","city":"Des Moines, IA","lat":41.754,"lon":-93.767,"s":[58.6,60.3,57.9,55.1,51.2,50.4,47.2,51.8,53.6,81.4,50.7,52.1,56.8,55.6,61.7]},{"id":"ELG000","city":"East Lansing, MI","lat":43.353,"lon":-84.515,"s":[88.1,88.1,86.7,85.2,84.1,78.1,83.0,86.1,86.7,115.0,75.1,67.3,73.6,77.7,79.4]},{"id":"EVN000","city":"Evans, GA","lat":32.665,"lon":-82.553,"s":[86.5,89.1,89.4,87.7,94.8,89.2,91.3,87.6,90.6,82.3,85.7,81.8,83.8,89.6,94.2]},{"id":"EVR004","city":"Everett, WA","lat":47.395,"lon":-119.081,"s":[75.6,69.2,68.3,68.4,70.1,70.3,71.2,72.8,80.6,74.8,105.0,77.5,79.2,77.2,82.3]},{"id":"EVS002","city":"Evansville, IN","lat":40.104,"lon":-87.007,"s":[65.3,63.8,62.1,57.2,55.1,52.3,49.5,48.8,49.7,75.3,53.2,56.6,54.0,49.9,43.1]},{"id":"FRA002","city":"Franklin, TN","lat":35.417,"lon":-86.937,"s":[79.5,77.8,65.0,53.5,51.5,55.7,53.9,58.2,61.4,64.9,65.8,62.4,60.7,67.9,66.8]},{"id":"FWT003","city":"Fort Worth, TX","lat":31.421,"lon":-99.379,"s":[81.5,84.0,82.3,81.4,82.6,76.1,72.8,75.5,76.8,75.7,72.5,72.1,74.4,74.3,86.7]},{"id":"FWT013","city":"Fort Worth, TX","lat":31.284,"lon":-98.363,"s":[93.9,93.5,91.0,88.1,90.5,92.2,89.7,90.9,98.2,104.7,106.5,108.7,113.3,113.8,115.3]},{"id":"GDL000","city":"Glendale, AZ","lat":34.123,"lon":-111.751,"s":[41.8,41.2,37.0,36.0,44.9,45.3,43.2,47.7,53.3,55.1,53.0,52.9,62.5,63.5,60.1]},{"id":"GDR000","city":"Grand Rapids, MI","lat":43.488,"lon":-85.652,"s":[67.8,72.5,75.3,79.8,88.7,87.6,92.1,92.9,97.6,142.5,94.2,101.4,102.5,101.3,98.6]},{"id":"GHM000","city":"Gresham, OR","lat":44.154,"lon":-120.769,"s":[52.6,50.6,55.2,57.4,60.8,64.7,69.6,72.1,77.9,80.1,131.0,72.4,78.0,74.6,74.5]},{"id":"GNS000","city":"Gainesville, GA","lat":32.424,"lon":-84.135,"s":[83.6,83.9,76.7,68.1,70.7,72.6,78.1,72.1,77.0,78.6,77.1,78.0,71.7,84.2,90.8]},{"id":"GNV005","city":"Greenville, SC","lat":33.58,"lon":-80.009,"s":[48.6,46.4,49.7,52.0,55.2,53.2,49.9,49.9,46.9,52.3,55.3,54.7,60.3,64.1,67.1]},{"id":"GRB003","city":"Granbury, TX","lat":32.049,"lon":-99.227,"s":[101.7,98.3,101.9,102.1,115.1,112.7,112.6,113.9,114.9,109.3,111.0,113.3,120.3,124.2,114.9]},{"id":"GTP000","city":"Grants Pass, OR","lat":44.212,"lon":-119.425,"s":[71.9,70.7,68.1,62.7,62.6,62.5,64.6,63.9,70.0,70.5,106.6,64.9,67.0,69.4,74.7]},{"id":"HCY002","city":"Hickory, NC","lat":36.058,"lon":-78.006,"s":[84.2,85.8,90.6,93.0,94.2,89.8,84.2,85.4,87.1,83.8,127.8,88.3,97.8,93.4,98.9]},{"id":"HEM006","city":"Hemet, CA","lat":36.391,"lon":-119.674,"s":[69.7,59.3,54.3,57.6,64.7,71.3,73.9,76.4,76.6,79.0,80.2,80.9,85.4,86.5,85.6]},{"id":"HMT000","city":"Hermitage, PA","lat":41.553,"lon":-76.673,"s":[72.6,70.9,69.3,65.7,61.2,60.7,58.6,59.8,58.7,58.9,61.9,59.8,60.3,63.0,64.6]},{"id":"HNA000","city":"Helena, MT","lat":46.349,"lon":-110.092,"s":[90.5,93.7,94.0,88.6,92.5,95.5,91.6,81.6,79.4,76.0,77.1,78.6,81.5,121.4,88.0]},{"id":"HOO000","city":"Hoover, AL","lat":32.111,"lon":-87.642,"s":[74.9,66.0,68.1,79.0,80.2,71.3,69.2,70.3,74.9,108.7,71.1,71.9,79.4,81.5,87.6]},{"id":"HPT005","city":"High Point, NC","lat":35.1,"lon":-79.049,"s":[88.1,85.5,85.0,85.1,85.2,82.4,78.2,74.5,74.7,75.3,109.6,74.7,76.2,81.9,84.6]},{"id":"IDD005","city":"Independence, MO","lat":38.783,"lon":-92.819,"s":[49.5,49.2,52.5,55.2,59.5,60.0,61.8,63.2,68.0,72.0,77.1,74.1,79.9,83.6,88.4]},{"id":"IWC000","city":"Iowa City, IA","lat":41.738,"lon":-92.453,"s":[45.1,38.0,43.3,42.5,42.7,44.7,51.2,54.9,58.2,57.7,57.5,57.8,59.1,57.7,54.3]},{"id":"JKN002","city":"Jackson, TN","lat":35.739,"lon":-86.735,"s":[54.5,55.6,54.4,55.6,58.3,55.3,55.0,59.7,65.2,66.0,63.7,60.9,59.0,59.5,66.0]},{"id":"KNN002","city":"Kenner, LA","lat":30.624,"lon":-91.38,"s":[64.4,65.5,62.3,58.2,62.4,58.3,59.9,62.3,68.6,69.1,67.9,69.4,71.8,75.3,81.0]},{"id":"LEA000","city":"Leawood, KS","lat":37.995,"lon":-97.415,"s":[89.9,90.6,90.2,95.5,98.7,104.9,110.1,116.7,118.3,116.2,121.2,124.5,131.2,130.1,135.8]},{"id":"LGM000","city":"Longmont, CO","lat":38.597,"lon":-105.428,"s":[79.5,77.0,74.4,70.3,69.1,63.2,61.2,58.3,58.5,61.6,105.3,70.2,77.4,75.7,77.2]},{"id":"LKL003","city":"Lakeland, FL","lat":27.822,"lon":-80.769,"s":[91.7,99.4,99.0,99.7,97.5,101.7,102.5,106.8,104.2,103.8,96.8,97.4,98.3,88.3,85.1]},{"id":"LNC003","city":"Lincoln, NE","lat":41.346,"lon":-98.936,"s":[50.3,48.8,48.5,51.2,56.0,56.8,55.3,51.9,48.5,68.9,44.1,39.6,42.1,43.3,45.3]},{"id":"LOU010","city":"Louisville, KY","lat":36.864,"lon":-84.407,"s":[45.1,47.9,48.8,45.3,48.5,48.9,51.5,48.3,47.5,68.4,46.5,49.4,50.8,49.0,49.5]},{"id":"LOU011","city":"Louisville, KY","lat":36.848,"lon":-84.463,"s":[39.9,39.4,33.7,33.6,33.7,39.8,44.9,54.2,64.7,96.8,65.9,60.4,60.1,60.9,57.3]},{"id":"LWV004","city":"Lawrenceville, GA","lat":32.223,"lon":-83.982,"s":[59.4,60.9,58.8,52.5,56.8,55.0,55.8,59.5,59.3,58.8,55.7,60.4,67.2,68.4,65.4]},{"id":"LXT000","city":"Lexington, SC","lat":32.954,"lon":-80.967,"s":[73.0,77.6,72.3,59.5,61.3,62.9,67.3,76.4,82.6,85.4,90.3,93.5,101.0,94.8,99.8]},{"id":"MBL002","city":"Mobile, AL","lat":32.529,"lon":-86.496,"s":[55.8,51.2,52.5,52.0,55.1,52.8,55.0,57.7,58.0,93.6,64.3,67.1,76.7,77.9,0.8]},{"id":"MER002","city":"Merced, CA","lat":36.823,"lon":-119.188,"s":[62.7,58.0,60.2,60.7,61.2,62.3,63.4,67.0,70.7,78.8,80.1,79.8,83.7,79.6,78.5]},{"id":"MMY000","city":"Montgomery, AL","lat":32.453,"lon":-86.929,"s":[48.3,46.7,47.9,50.4,47.1,49.4,47.1,44.9,47.8,67.6,46.0,42.6,54.3,66.3,67.3]},{"id":"MNS003","city":"Manassas, VA","lat":38.128,"lon":-77.226,"s":[80.9,83.7,86.4,92.6,103.5,104.6,106.3,106.0,108.9,105.0,97.0,94.9,99.3,100.2,91.4]},{"id":"MOO000","city":"Mattoon, IL","lat":39.687,"lon":-89.12,"s":[42.8,43.4,50.8,62.3,82.7,78.8,77.2,82.9,87.5,83.2,84.3,97.0,109.5,107.3,105.3]},{"id":"MWK002","city":"Milwaukie, OR","lat":44.158,"lon":-120.927,"s":[66.2,72.4,75.4,72.0,77.3,73.3,68.8,66.7,65.3,59.6,90.4,63.4,69.2,71.2,69.8]},{"id":"ORE000","city":"Orem, UT","lat":39.027,"lon":-110.578,"s":[67.6,69.3,72.7,72.0,74.8,78.7,79.3,81.6,83.1,86.5,93.6,104.0,112.6,114.1,114.6]},{"id":"ORE002","city":"Orem, UT","lat":39.146,"lon":-111.201,"s":[57.9,57.4,56.3,60.3,71.5,68.5,67.2,64.1,68.1,70.5,109.4,72.6,74.5,76.2,76.5]},{"id":"OVI000","city":"Oviedo, FL","lat":27.723,"lon":-80.907,"s":[80.8,81.2,75.0,70.1,73.8,73.6,75.0,77.3,89.5,93.9,88.5,87.2,87.5,82.4,82.2]},{"id":"PEO003","city":"Peoria, AZ","lat":33.98,"lon":-112.189,"s":[60.0,66.2,62.8,61.5,63.1,60.7,63.2,68.1,70.5,68.9,66.7,67.1,67.7,70.0,70.3]},{"id":"PKG000","city":"Pickerington, OH","lat":39.856,"lon":-83.536,"s":[49.5,47.4,50.3,52.9,63.5,66.7,69.9,76.0,84.2,87.7,95.9,102.1,112.1,111.6,111.2]},{"id":"POR000","city":"Newberg, OR","lat":44.552,"lon":-121.011,"s":[59.1,64.2,70.2,73.2,77.0,74.4,79.8,79.2,80.1,74.0,105.8,70.5,72.3,73.0,74.6]},{"id":"PVL000","city":"Porterville, CA","lat":36.797,"lon":-119.101,"s":[74.4,76.8,78.0,78.9,84.9,86.3,81.9,86.2,91.4,94.8,98.2,98.9,102.3,96.1,91.0]},{"id":"PWL002","city":"Powell, OH","lat":39.683,"lon":-82.828,"s":[73.1,76.4,77.6,89.1,100.1,99.2,109.0,110.8,113.5,117.8,124.8,127.3,127.3,133.0,140.8]},{"id":"QUY000","city":"Quincy, IL","lat":40.501,"lon":-89.832,"s":[62.8,64.2,63.5,62.7,60.9,59.2,59.6,60.2,63.1,65.0,66.0,63.2,66.4,69.1,70.7]},{"id":"RIG002","city":"Redding, CA","lat":36.126,"lon":-118.979,"s":[82.6,84.8,86.5,85.2,89.1,83.2,84.5,90.2,92.7,93.9,91.3,90.8,100.4,101.8,100.0]},{"id":"RLH004","city":"Raleigh, NC","lat":35.576,"lon":-78.594,"s":[142.0,142.2,142.5,145.1,151.4,152.8,152.4,158.2,162.2,167.8,166.1,169.9,180.6,179.6,177.3]},{"id":"RMD008","city":"Richmond, VA","lat":37.494,"lon":-78.515,"s":[73.4,80.4,76.5,80.7,83.3,83.3,87.9,92.0,96.4,98.6,102.3,107.4,101.0,106.4,108.3]},{"id":"RRK002","city":"Round Rock, TX","lat":31.268,"lon":-99.067,"s":[66.4,63.9,64.5,65.3,67.2,69.2,66.5,64.2,68.9,104.7,58.2,56.2,60.5,59.1,65.6]},{"id":"RSB002","city":"Roseburg, OR","lat":44.432,"lon":-119.565,"s":[82.5,73.6,70.2,62.8,68.7,68.9,70.6,68.8,74.3,76.3,107.7,72.7,75.7,80.6,81.8]},{"id":"SAG000","city":"Saginaw, MI","lat":43.624,"lon":-84.793,"s":[76.5,74.9,74.0,77.1,75.1,74.4,75.8,76.5,75.5,108.8,71.1,71.9,82.7,90.2,93.8]},{"id":"SAV000","city":"Savannah, GA","lat":31.788,"lon":-83.703,"s":[64.1,58.9,52.8,51.0,52.0,48.4,52.3,53.7,59.3,62.2,57.6,54.8,60.3,61.6,64.9]},{"id":"SDL000","city":"Springdale, AR","lat":35.21,"lon":-91.64,"s":[87.0,94.7,95.3,94.1,105.0,103.2,106.6,110.4,112.3,110.2,107.5,103.8,102.6,105.1,111.9]},{"id":"SGV002","city":"Strongsville, OH","lat":39.646,"lon":-82.308,"s":[63.9,67.9,70.7,69.8,71.3,73.5,76.6,77.0,76.9,111.6,71.0,72.4,77.5,76.2,77.4]},{"id":"SKN004","city":"Spokane, WA","lat":47.388,"lon":-119.21,"s":[68.9,67.5,69.2,68.8,67.3,66.3,67.4,69.9,75.7,73.5,108.1,71.0,67.2,71.7,78.2]},{"id":"SLM007","city":"Salem, OR","lat":43.436,"lon":-119.298,"s":[82.5,81.4,79.3,74.1,73.5,70.3,67.2,66.0,67.1,71.2,101.9,61.3,61.2,60.0,62.9]},{"id":"SPF005","city":"Springfield, IL","lat":40.409,"lon":-89.711,"s":[53.2,43.2,32.4,35.4,41.1,54.7,59.6,66.4,69.6,71.4,71.7,66.2,63.9,66.3,72.4]},{"id":"SPR003","city":"Springfield, MO","lat":37.873,"lon":-91.758,"s":[58.4,55.6,55.0,56.6,62.9,63.6,69.7,73.8,70.2,71.7,66.4,57.8,59.5,64.9,65.6]},{"id":"TCY000","city":"Traverse City, MI","lat":43.496,"lon":-84.644,"s":[85.4,80.6,79.5,77.8,80.2,75.7,79.1,81.1,89.6,140.8,88.0,94.7,99.9,106.2,98.4]},{"id":"TOY000","city":"Troy, NY","lat":43.312,"lon":-74.193,"s":[57.5,54.6,50.0,51.7,56.8,58.4,57.5,57.7,58.6,64.3,65.4,65.4,68.0,71.2,74.5]},{"id":"TUL009","city":"Tulsa, OK","lat":35.016,"lon":-96.357,"s":[81.0,81.8,79.9,77.7,79.8,77.0,76.7,80.3,84.0,133.2,83.9,73.8,70.6,67.7,66.8]},{"id":"TXR002","city":"Texarkana, TX","lat":31.298,"lon":-98.656,"s":[50.6,47.6,49.1,51.4,46.6,47.6,52.1,58.4,57.4,87.2,58.2,54.1,57.0,57.9,57.0]},{"id":"TYL005","city":"Tyler, TX","lat":31.581,"lon":-98.203,"s":[60.5,61.8,59.4,58.7,63.3,59.4,57.0,53.7,54.9,79.9,53.1,53.4,54.9,54.6,59.9]},{"id":"UNI000","city":"Union, KY","lat":37.66,"lon":-84.956,"s":[52.5,54.1,63.6,73.2,79.8,84.2,74.8,77.3,81.7,86.4,87.0,92.5,98.6,108.0,122.7]},{"id":"VRB006","city":"Vero Beach, FL","lat":27.297,"lon":-80.929,"s":[116.2,111.2,109.2,107.4,119.9,112.0,107.6,111.1,123.0,143.9,120.7,119.8,112.7,102.4,101.7]},{"id":"VSL000","city":"Visalia, CA","lat":36.378,"lon":-119.024,"s":[70.8,73.0,75.7,73.8,72.1,73.9,68.7,74.1,68.4,64.3,61.1,64.7,69.5,71.3,68.3]},{"id":"WCO002","city":"Waco, TX","lat":31.612,"lon":-97.962,"s":[53.0,52.8,53.2,54.9,57.6,60.3,59.2,59.0,65.3,97.1,67.5,68.5,69.4,71.0,70.0]},{"id":"WLN004","city":"Wilmington, NC","lat":35.293,"lon":-77.514,"s":[82.2,85.2,84.1,79.8,76.3,78.2,78.9,83.1,84.8,84.8,117.2,75.4,79.1,84.5,80.5]},{"id":"WLW000","city":"Walla Walla, WA","lat":46.725,"lon":-120.017,"s":[51.4,51.9,51.6,51.4,56.0,55.7,54.0,55.4,55.3,53.4,80.5,50.0,56.5,62.4,64.1]},{"id":"WPS000","city":"White Plains, NY","lat":43.558,"lon":-74.748,"s":[66.8,54.8,108.5,136.1,168.5,195.4,217.0,239.4,266.1,284.0,282.9,314.4,335.0,359.5,372.8]},{"id":"WTA003","city":"Wichita, KS","lat":38.771,"lon":-98.963,"s":[108.1,113.5,114.9,110.8,118.5,122.2,124.3,125.9,122.1,115.7,115.8,122.3,129.1,127.5,128.3]},{"id":"WTF000","city":"Waterford, MI","lat":43.521,"lon":-83.841,"s":[57.5,55.8,57.2,54.2,57.0,58.4,56.3,52.7,55.4,83.5,56.4,58.8,60.9,68.4,68.5]},{"id":"WYO002","city":"Wyoming, MI","lat":43.544,"lon":-84.133,"s":[78.1,87.0,91.8,87.9,88.9,86.8,78.5,78.5,83.7,137.6,89.2,87.5,94.4,93.4,92.8]},{"id":"YAK000","city":"Yakima, WA","lat":47.615,"lon":-118.826,"s":[64.8,62.0,62.6,65.9,65.3,63.5,57.8,53.0,57.4,56.3,85.8,62.1,72.2,74.4,75.1]}],"gmin":44.9,"gmax":137.3};
+const Q = DATA.quarters, P = DATA.props, NQ = Q.length;
+const gmin = DATA.gmin, gmax = DATA.gmax;
+// global y-max for time series
+let ymax = 0; P.forEach(p=>p.s.forEach(v=>{ if(v!=null && v>ymax) ymax=v; }));
+ymax = Math.ceil(ymax/20)*20;
+
+// ---- colour scale: red (low) -> yellow -> green (high) ----
+function col(t){ t=Math.max(0,Math.min(1,t));
+  let r,g,b; if(t<0.5){const u=t/0.5; r=214+(255-214)*u; g=39+(255-39)*u; b=40+(160-40)*u;}
+  else{const u=(t-0.5)/0.5; r=255+(44-255)*u; g=255+(160-255)*u; b=160+(44-160)*u;}
+  return `rgb(${r|0},${g|0},${b|0})`; }
+const norm = v => (v-gmin)/(gmax-gmin);
+
+// ---- MAP (Plotly, optional) ----
+let mapOK = (typeof Plotly !== 'undefined');
+function initMap(){
+  if(!mapOK){ document.getElementById('mapfallback').style.display='block'; return; }
+  const tr = {type:'scattergeo', mode:'markers', lat:P.map(p=>p.lat), lon:P.map(p=>p.lon),
+    text:P.map(p=>p.id), customdata:P.map(p=>p.city),
+    hovertemplate:'%{text} — %{customdata}<br>per-unit rev: %{marker.size:.0f}<extra></extra>',
+    marker:{size:P.map(()=>8), color:P.map(()=>0), cmin:gmin, cmax:gmax,
+      colorscale:[[0,'#d62728'],[0.5,'#ffd24d'],[1,'#2ca02c']], line:{width:0.5,color:'#08121c'},
+      colorbar:{title:'rev/unit', thickness:10, len:0.7, tickfont:{color:'#9fb0c3'}, titlefont:{color:'#9fb0c3'}}}};
+  const lay = {geo:{scope:'usa', bgcolor:'rgba(0,0,0,0)', landcolor:'#1c2a38', subunitcolor:'#33485c',
+      lakecolor:'#16212e', countrycolor:'#33485c'}, paper_bgcolor:'rgba(0,0,0,0)',
+      margin:{l:0,r:0,t:0,b:0}, font:{color:'#9fb0c3'}};
+  Plotly.newPlot('map',[tr],lay,{displayModeBar:false,responsive:true});
+}
+function updateMap(i){
+  if(!mapOK) return;
+  const sizes=P.map(p=>{const v=p.s[i]; return v==null?0:6+30*Math.max(0,Math.min(1,norm(v)));});
+  const colors=P.map(p=>{const v=p.s[i]; return v==null?gmin:v;});
+  const op=P.map(p=>p.s[i]==null?0:0.92);
+  Plotly.restyle('map',{'marker.size':[sizes],'marker.color':[colors],'marker.opacity':[op]},[0]);
+}
+
+// ---- LEADERBOARD ----
+const board=document.getElementById('board');
+function updateBoard(i){
+  const rows=P.map(p=>({id:p.id,city:p.city,v:p.s[i]})).filter(r=>r.v!=null)
+            .sort((a,b)=>b.v-a.v);
+  const mx=rows.length?rows[0].v:1;
+  board.innerHTML = rows.map((r,k)=>{
+    const c=col(norm(r.v));
+    return `<div class="row"><div class="rk">${k+1}</div>
+      <div><div class="nm">${r.id} <span class="city">· ${r.city}</span></div>
+      <div class="bar" style="width:${Math.max(3,100*r.v/mx)}%;background:${c}"></div></div>
+      <div class="val" style="color:${c}">${r.v.toFixed(0)}</div></div>`;}).join('');
+}
+
+// ---- TIME SERIES (SVG) ----
+const NS='http://www.w3.org/2000/svg', svg=document.getElementById('ts');
+const VW=960,VH=300,ml=44,mr=12,mt=12,mb=26;
+const X=i=> ml + (VW-ml-mr)*(NQ<=1?0:i/(NQ-1));
+const Yp=v=> VH-mb - (VH-mt-mb)*(v/ymax);
+function path(series){ let dd='',pen=false;
+  for(let i=0;i<NQ;i++){ const v=series[i]; if(v==null){pen=false;continue;}
+    dd += (pen?'L':'M')+X(i).toFixed(1)+' '+Yp(v).toFixed(1)+' '; pen=true; } return dd; }
+function drawTSbase(){
+  // axes
+  for(let g=0; g<=ymax; g+=Math.max(20,Math.round(ymax/5/20)*20)){
+    const y=Yp(g); svg.insertAdjacentHTML('beforeend',
+      `<line x1="${ml}" y1="${y}" x2="${VW-mr}" y2="${y}" stroke="#22323f"/>
+       <text x="${ml-6}" y="${y+3}" text-anchor="end">${g}</text>`); }
+  for(let i=0;i<NQ;i+=Math.ceil(NQ/8)){ svg.insertAdjacentHTML('beforeend',
+      `<text x="${X(i)}" y="${VH-8}" text-anchor="middle">${Q[i]}</text>`); }
+  // faint lines for all properties
+  P.forEach(p=>{ const el=document.createElementNS(NS,'path'); el.setAttribute('d',path(p.s));
+    el.setAttribute('fill','none'); el.setAttribute('stroke','#3a5066'); el.setAttribute('stroke-width','0.7');
+    el.setAttribute('opacity','0.5'); svg.appendChild(el); });
+  // highlight + current-quarter line (added last, on top)
+  window._hiBest=document.createElementNS(NS,'path'); window._hiWorst=document.createElementNS(NS,'path');
+  [ ['_hiWorst','var(--red)'], ['_hiBest','var(--green)'] ].forEach(([k,c])=>{
+    const el=window[k]; el.setAttribute('fill','none'); el.setAttribute('stroke',c);
+    el.setAttribute('stroke-width','2.4'); svg.appendChild(el); });
+  window._vline=document.createElementNS(NS,'line'); _vline.setAttribute('stroke','#ffffff');
+  _vline.setAttribute('stroke-width','1'); _vline.setAttribute('opacity','0.5'); _vline.setAttribute('stroke-dasharray','4 3');
+  _vline.setAttribute('y1',mt); _vline.setAttribute('y2',VH-mb); svg.appendChild(_vline);
+  window._dotB=document.createElementNS(NS,'circle'); window._dotW=document.createElementNS(NS,'circle');
+  [['_dotB','var(--green)'],['_dotW','var(--red)']].forEach(([k,c])=>{const el=window[k];
+    el.setAttribute('r','4'); el.setAttribute('fill',c); el.setAttribute('stroke','#06121d'); svg.appendChild(el);});
+  window._lblB=document.createElementNS(NS,'text'); window._lblW=document.createElementNS(NS,'text');
+  [['_lblB','var(--green)'],['_lblW','var(--red)']].forEach(([k,c])=>{const el=window[k];
+    el.setAttribute('fill',c); el.setAttribute('font-weight','700'); svg.appendChild(el);});
+}
+function updateTS(i){
+  const valid=P.map(p=>({p,v:p.s[i]})).filter(o=>o.v!=null);
+  if(!valid.length) return;
+  const best=valid.reduce((a,b)=>b.v>a.v?b:a), worst=valid.reduce((a,b)=>b.v<a.v?b:a);
+  _hiBest.setAttribute('d',path(best.p.s)); _hiWorst.setAttribute('d',path(worst.p.s));
+  const x=X(i); _vline.setAttribute('x1',x); _vline.setAttribute('x2',x);
+  _dotB.setAttribute('cx',x); _dotB.setAttribute('cy',Yp(best.v));
+  _dotW.setAttribute('cx',x); _dotW.setAttribute('cy',Yp(worst.v));
+  const lx = i> NQ*0.6 ? x-6 : x+6, an = i> NQ*0.6 ? 'end':'start';
+  _lblB.setAttribute('x',lx); _lblB.setAttribute('y',Yp(best.v)-7); _lblB.setAttribute('text-anchor',an); _lblB.textContent=best.p.id;
+  _lblW.setAttribute('x',lx); _lblW.setAttribute('y',Yp(worst.v)+14); _lblW.setAttribute('text-anchor',an); _lblW.textContent=worst.p.id;
+}
+
+// ---- controller ----
+const slider=document.getElementById('slider'), qlab=document.getElementById('qlab');
+slider.max=NQ-1;
+let cur=0, timer=null;
+function setStep(i){ cur=i; slider.value=i; qlab.textContent=Q[i]; updateMap(i); updateBoard(i); updateTS(i); }
+function play(){ if(timer) return; document.getElementById('play').textContent='⏸ Pause';
+  const spd=+document.getElementById('speed').value;
+  timer=setInterval(()=>{ let n=cur+1; if(n>=NQ){ stop(); return; } setStep(n); }, spd); }
+function stop(){ clearInterval(timer); timer=null; document.getElementById('play').textContent='▶ Play'; }
+document.getElementById('play').onclick=()=>{ if(timer) stop(); else { if(cur>=NQ-1) setStep(0); play(); } };
+document.getElementById('reset').onclick=()=>{ stop(); setStep(0); };
+slider.oninput=e=>{ stop(); setStep(+e.target.value); };
+document.getElementById('speed').oninput=()=>{ if(timer){ stop(); play(); } };
+
+initMap(); drawTSbase(); setStep(0);
+</script>
+</body></html>
